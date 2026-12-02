@@ -2,6 +2,25 @@ spring:
   application:
     name: code-repository-search-engine
 
+  ai:
+    dashscope:
+      # 通过环境变量注入
+      api-key: ${DASHSCOPE_API_KEY:}
+      chat:
+        options:
+          model: ${DASHSCOPE_CHAT_MODEL:qwen-plus}
+          # 检索问答必须低温度，避免模型自由发挥
+          temperature: 0.2
+    mcp:
+      server:
+        # 默认关闭 stdio，避免影响正常的 Web 服务启动；需要挂载到 Claude Desktop 时设为 true
+        stdio: ${MCP_STDIO_ENABLED:false}
+        name: code-repo-search-mcp
+        version: 1.0.0
+        annotation-scanner:
+          # 工具通过 McpConfig 的 ToolCallbackProvider 显式注册，不使用 @McpTool 扫描
+          enabled: false
+
   datasource:
     # 生产/开发数据库连接
     url: "jdbc:mysql://127.0.0.1:3306/search_engine?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true"
@@ -24,6 +43,16 @@ repository:
   semantic-search:
     # 本地 Python 向量检索服务地址
     base-url: ${SEMANTIC_SEARCH_BASE_URL:http://127.0.0.1:8080}
+
+rag:
+  # 单次检索返回的仓库数量
+  top-k: ${RAG_TOP_K:5}
+  # 拒答阈值：top1 语义分数低于该值时不调用模型（按当前索引实测调优）
+  min-score: ${RAG_MIN_SCORE:0.45}
+  # 单个仓库 README 注入上下文的最大字符数
+  readme-max-chars: ${RAG_README_MAX_CHARS:1200}
+  # Python 检索服务地址，复用语义检索服务
+  python-search-url: ${RAG_PYTHON_SEARCH_URL:http://127.0.0.1:8080}
 
 gitee:
   api:

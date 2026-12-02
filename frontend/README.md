@@ -3,6 +3,9 @@
 代码仓库搜索引擎前端，运行在 `3000` 端口，页面采用深色 Hero 设计：
 
 - 深色渐变 Hero、搜索框和推荐关键词；
+- Hero 内提供「搜索仓库 / AI 问答」双模式，共用同一个大输入框；
+- AI 问答支持标准问答与深度检索（Agent）两种子模式；
+- 标准问答返回带 `[n]` 引用的答案和可点击来源，前端使用打字机效果展示；
 - 结果总数与 Jieba 分词标签；
 - 仓库结果卡片：仓库名、地址和 README；
 - README 命中关键词红色高亮，并自动滚动到第一处命中；
@@ -39,6 +42,26 @@ http://localhost/search
 $env:BACKEND_URL = "http://127.0.0.1/search"
 $env:PORT = "3000"
 npm start
+```
+
+问答代理地址默认从 `BACKEND_URL` 推导：
+
+- `/api/ask` → `BACKEND_ASK_URL`，默认把 `/search` 换成 `/api/ask`；
+- `/api/agent/ask` → `BACKEND_AGENT_URL`，默认把 `/search` 换成 `/api/agent/ask`。
+
+后端端口不同时（例如 18080）：
+
+```powershell
+$env:BACKEND_URL = "http://127.0.0.1:18080/search"
+$env:PORT = "3000"
+npm start
+```
+
+也可以单独指定：
+
+```powershell
+$env:BACKEND_ASK_URL = "http://127.0.0.1:18080/api/ask"
+$env:BACKEND_AGENT_URL = "http://127.0.0.1:18080/api/agent/ask"
 ```
 
 ## npm 缓存
@@ -78,6 +101,21 @@ Remove-Item "C:\JAVA\npm-cache" -Recurse -Force
 http://localhost:3000/?query=数据结构
 ```
 
+### AI 问答
+
+Hero 内通过「搜索仓库 / AI 问答」切换模式，两种模式共用同一个大输入框：
+
+| 模式 | 调用接口 | 返回内容 |
+| --- | --- | --- |
+| 标准问答 | `POST /api/ask` | 答案 + `sources` 结构化引用 |
+| 深度检索 | `POST /api/agent/ask` | 模型自主调用检索工具后的答案，无结构化引用 |
+
+- 切换模式时分别保留搜索词和问题草稿，并只渲染当前模式的主内容；
+- 标准模式会先检索、再判断相关度，资料不足时直接展示拒答原因；
+- 答案正文中的 `[n]` 会按 `sources[n-1].url` 渲染为可点击引用；
+- 前端用打字机效果展示答案，但请求本身仍是一次完整响应，不使用 SSE；
+- 示例问题 chips 可一键填入并提问。
+
 ## 结构
 
 ```text
@@ -100,6 +138,21 @@ frontend/
   -> GET http://localhost/search?query=数据结构
   -> 返回结果和分词 tokens
   -> 浏览器分页渲染并高亮 README
+```
+
+```text
+浏览器
+  -> POST http://localhost:3000/api/ask
+  -> Node 服务转发到 http://localhost/api/ask
+  -> Java 后端检索 README 并调用大模型
+  -> 返回 { answered, answer, sources, reason }
+  -> 浏览器打字机展示答案并渲染引用
+
+浏览器
+  -> POST http://localhost:3000/api/agent/ask
+  -> Node 服务转发到 http://localhost/api/agent/ask
+  -> 模型自主调用 searchRepos 工具
+  -> 返回 { answer }
 ```
 
 浏览器不直接请求 Java 服务，因此不需要额外配置 CORS。

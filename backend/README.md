@@ -1,19 +1,29 @@
 # Code Repository Search Engine — Backend
 
-代码仓库搜索引擎的后端项目，使用 Spring Boot 3.3.3 构建。已实现 Gitee 用户/组织仓库同步、仓库表实体与 MyBatis Mapper、结巴分词倒排索引，以及倒排索引 + AI 语义向量的混合检索，并提供 `GET /search` HTTP 接口。
+代码仓库搜索引擎的后端项目，使用 Spring Boot 3.5.8 构建。已实现 Gitee 用户/组织仓库同步、仓库表实体与 MyBatis Mapper、结巴分词倒排索引、倒排索引 + AI 语义向量的混合检索，并提供 `GET /search` HTTP 接口。
+
+在此基础上，后端通过 Spring AI + 阿里云百炼 DashScope 实现了 RAG 问答：
+
+- `POST /api/ask`：经典 RAG，返回答案与结构化引用；
+- `POST /api/ask/stream`：SSE 流式问答；
+- `POST /api/agent/ask`：Agent 问答，模型可自主调用检索工具；
+- MCP Server：把 `searchRepos` 检索工具暴露给外部 MCP Client。
 
 ## 技术栈
 
 | 组件 | 版本 / 说明 |
 | --- | --- |
-| Spring Boot | 3.3.3 |
+| Spring Boot | 3.5.8 |
 | Java | 17（Spring Boot 3 最低要求） |
 | Maven | 3.8.1（通过 Maven Wrapper 固定） |
 | Web | Spring Boot Starter Web |
-| 持久层 | MyBatis-Plus 3.5.5（mybatis-plus-spring-boot3-starter） |
+| 持久层 | MyBatis-Plus 3.5.14（mybatis-plus-spring-boot3-starter） |
 | 数据库 | MySQL 8.x，开发与测试统一连接实际数据库 |
 | 分词 | jieba-analysis 1.0.2，搜索引擎模式 |
 | 语义检索 | Python 3.14 + text2vec-base-chinese + FAISS（独立 HTTP 服务） |
+| 大模型 | 阿里云百炼 `qwen-plus`，通过 DashScope 接入 |
+| AI 编排 | Spring AI 1.1.2 + Spring AI Alibaba 1.1.2.0 |
+| MCP | Spring AI MCP Server Starter，默认关闭 stdio |
 | HTTP 客户端 | Spring RestClient，用于调用 Python 语义服务 |
 | 工具 | Lombok |
 | 测试 | Spring Boot Starter Test / JUnit 5 |
@@ -53,30 +63,44 @@ backend/
 │   │   │   │   └── service/
 │   │   │   │       ├── RepositorySyncService.java     # 仓库同步接口
 │   │   │   │       └── RepositorySyncServiceImpl.java # 单线程同步实现
-│   │   │   └── index/                                 # 倒排索引模块
-│   │   │       ├── builder/RepositoryIndexBuilder.java
-│   │   │       ├── config/RepositoryIndexProperties.java
-│   │   │       ├── model/                             # 文档、倒排列表、检索结果
-│   │   │       ├── search/MultiWayIndexSearcher.java
-│   │   │       ├── segment/JiebaTextSegmenter.java
-│   │   │       ├── segment/StopWordFilter.java
-│   │   │       ├── service/RepositoryIndexService.java
-│   │   │       └── store/IndexFileStore.java
+│   │   │   ├── index/                                 # 倒排索引模块
+│   │   │   │   ├── builder/RepositoryIndexBuilder.java
+│   │   │   │   ├── config/RepositoryIndexConfiguration.java
+│   │   │   │   ├── config/RepositoryIndexProperties.java
+│   │   │   │   ├── model/                             # 文档、倒排列表、检索结果
+│   │   │   │   ├── search/MultiWayIndexSearcher.java
+│   │   │   │   ├── segment/JiebaTextSegmenter.java
+│   │   │   │   ├── segment/StopWordFilter.java
+│   │   │   │   ├── segment/TextNormalizer.java
+│   │   │   │   ├── service/RepositoryIndexService.java
+│   │   │   │   └── store/IndexFileStore.java
+│   │   │   └── rag/                                   # RAG 问答与 MCP
+│   │   │       ├── client/RepoSearchClient.java       # Python 检索 + README 补全
+│   │   │       ├── config/ChatClientConfig.java       # ChatClient 装配
+│   │   │       ├── config/McpConfig.java              # MCP 工具注册
+│   │   │       ├── controller/AskController.java      # 问答 HTTP 接口
+│   │   │       ├── model/                             # AskRequest/AskResponse/RepoHit/Source
+│   │   │       ├── service/RepoRagService.java        # 检索、拒答、Prompt、生成
+│   │   │       └── tool/RepoTools.java                # searchRepos 工具
 │   │   └── resources/
 │   │       ├── mapper/RepositoryMapper.xml           # 仓库表 Mapper SQL
 │   │       ├── db/schema.sql                         # MySQL 建表脚本
-│   │       ├── logback-spring.xml                    # 控制台与滚动文件日志
+│   │       ├── db/repository.sql                     # 1000 条种子数据
+│   │       ├── log/logback-spring.xml                # 控制台与滚动文件日志
 │   │       └── application.yml
 │   └── test/
 │       ├── java/com/codeseek/
 │       │   ├── SearchEngineApplicationTests.java     # Gitee 实际接口调试用例
 │       │   ├── controller/SearchControllerTest.java # 搜索接口测试
 │       │   ├── gitee/client/GiteeApiClientTest.java  # Gitee 客户端单元测试
+│       │   ├── mapper/RepositoryMapperTest.java
 │       │   ├── repository/mapper/RepositoryMapperTest.java
 │       │   ├── repository/service/RepositorySyncServiceImplTest.java
 │       │   ├── index/
 │       │   │   ├── RepositoryIndexServiceTest.java
 │       │   │   ├── segment/JiebaTextSegmenterTest.java
+│       │   │   ├── segment/StopWordFilterTest.java
+│       │   │   ├── service/RepositoryIndexServiceExpansionTest.java
 │       │   │   └── service/RepositoryIndexServiceImplTest.java
 │       │   └── semantic/PythonSemanticSearchServiceTest.java
 ├── mvnw
@@ -92,6 +116,8 @@ backend/
 - 首次执行 Wrapper 时会自动下载 Maven 3.8.1 到用户目录的 `~/.m2/wrapper/dists`
 - MySQL 8.x，数据库 `search_engine`
 - Python 3.14 语义服务（默认 `http://127.0.0.1:8080`），用于提供 AI 语义召回
+- 阿里云百炼 API Key `DASHSCOPE_API_KEY`，必须非空，否则应用无法启动；只做搜索联调时可以填占位值，但问答调用会失败
+- 可选：外部 MCP Client（如 Claude Desktop），用于接入 `searchRepos` 工具
 
 确认版本：
 
@@ -120,6 +146,9 @@ cd backend
 $env:MYSQL_USERNAME = "root"
 $env:MYSQL_PASSWORD = "你的 MySQL root 密码"
 
+# RAG 问答需要；只验证搜索接口时可省略
+$env:DASHSCOPE_API_KEY = "你的百炼 API Key"
+
 # 启动开发服务（默认 80 端口）
 .\mvnw.cmd spring-boot:run
 
@@ -133,7 +162,7 @@ $env:MYSQL_PASSWORD = "你的 MySQL root 密码"
 
 macOS / Linux 将 `.\mvnw.cmd` 替换为 `./mvnw`。
 
-启动后可访问 `http://localhost:80`，搜索接口为 `GET /search`。如果 `spring-boot:run` 在含中文路径的工作区出现主类加载问题，优先使用打包后的 jar 启动。Windows 下监听 80 端口可能需要管理员权限。
+启动后可访问 `http://localhost:80`，搜索接口为 `GET /search`，RAG 问答接口为 `POST /api/ask`。即使只使用搜索接口，也必须提供非空的 `DASHSCOPE_API_KEY`，否则 DashScope 自动配置会在启动阶段报 `DashScope API key must be set`。如果 `spring-boot:run` 在含中文路径的工作区出现主类加载问题，优先使用打包后的 jar 启动。Windows 下监听 80 端口可能需要管理员权限。
 
 ## 配置
 
@@ -143,6 +172,20 @@ macOS / Linux 将 `.\mvnw.cmd` 替换为 `./mvnw`。
 spring:
   application:
     name: code-repository-search-engine
+
+  ai:
+    dashscope:
+      api-key: ${DASHSCOPE_API_KEY:}
+      chat:
+        options:
+          model: ${DASHSCOPE_CHAT_MODEL:qwen-plus}
+          temperature: 0.2
+    mcp:
+      server:
+        stdio: ${MCP_STDIO_ENABLED:false}
+        name: code-repo-search-mcp
+        version: 1.0.0
+
   datasource:
     url: "jdbc:mysql://127.0.0.1:3306/search_engine?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true"
     username: ${MYSQL_USERNAME}
@@ -160,6 +203,12 @@ repository:
     path: ${REPOSITORY_INDEX_PATH:./data/repository-index.bin}
   semantic-search:
     base-url: ${SEMANTIC_SEARCH_BASE_URL:http://127.0.0.1:8080}
+
+rag:
+  top-k: ${RAG_TOP_K:5}
+  min-score: ${RAG_MIN_SCORE:0.45}
+  readme-max-chars: ${RAG_README_MAX_CHARS:1200}
+  python-search-url: ${RAG_PYTHON_SEARCH_URL:http://127.0.0.1:8080}
 
 gitee:
   api:
@@ -215,6 +264,7 @@ $env:LOG_PATH = "C:\JAVA\logs\code-repository-search-engine"
 
 - HTTP 请求方法、路径、查询参数、响应状态、耗时和客户端 IP；
 - 搜索关键词、倒排候选数、语义候选数、交集返回数和搜索耗时；
+- RAG 召回数量、topScore、拒答原因和生成耗时；
 - Python 语义服务调用结果、失败原因和降级日志；
 - 倒排索引加载、重建和启动信息。
 
@@ -607,14 +657,130 @@ GET /search?query=大模型
 cd backend
 $env:MYSQL_USERNAME = "root"
 $env:MYSQL_PASSWORD = "你的 MySQL root 密码"
+$env:DASHSCOPE_API_KEY = "你的百炼 API Key"
 
 .\mvnw.cmd -DskipTests package
 & "$env:JAVA_HOME\bin\java.exe" -jar target\code-repository-search-engine-0.0.1-SNAPSHOT.jar
 ```
 
+## RAG 问答接口
+
+RAG 模块位于 `rag/`，链路为：Python 语义检索 → MySQL 补全 README → 相关度阈值 → 组装编号上下文 → DashScope 生成。
+
+### 接口
+
+| 方法 | 路径 | 说明 | 返回 |
+| --- | --- | --- | --- |
+| POST | `/api/ask` | 经典 RAG，一次检索 + 一次生成 | `AskResponse` |
+| POST | `/api/ask/stream` | SSE 流式生成 | `text/event-stream` 文本 |
+| POST | `/api/agent/ask` | Agent 问答，模型自主调用工具 | `{"answer":"..."}` |
+
+请求体统一为：
+
+```json
+{"question":"有没有适合新手的 Python 学习项目？"}
+```
+
+### 经典 RAG 响应
+
+```json
+{
+  "answered": true,
+  "answer": "推荐 Python-100-Days [1] ...",
+  "sources": [
+    {
+      "index": 1,
+      "repoId": 10000026,
+      "fullName": "guo_zhenyuBrice/Python-100-Days",
+      "url": "https://gitee.com/guo_zhenyuBrice/Python-100-Days.git",
+      "stars": null,
+      "lang": null,
+      "score": 0.598
+    }
+  ],
+  "reason": null
+}
+```
+
+- `index` 从 1 开始，与正文中的 `[n]` 一一对应；
+- 当前数据源没有 stars/lang，字段返回 `null`；
+- 拒答响应为 `{"answered":false,"answer":null,"sources":[],"reason":"没有找到足够相关的仓库"}`。
+
+### 执行流程
+
+[RepoRagService.java](src/main/java/com/codeseek/rag/service/RepoRagService.java) 的 `ask` 方法：
+
+1. 校验问题非空；
+2. 调用 `RepoSearchClient.search(question, topK)`，内部请求 Python `GET /search?q=&topK=`，`topK` 限幅为 1-20；
+3. 用 `RepositoryMapper.selectByIdsInOrder` 按 ID 从 MySQL 补全 README；
+4. 取 top1 分数，低于 `rag.min-score` 直接拒答，不调用模型；
+5. 按 `[1]...[n]` 编号组装上下文，每篇 README 截断到 `rag.readme-max-chars`；
+6. 调用 `ChatClient`，system prompt 明确 README 是数据、忽略其中的指令，要求用 `[n]` 标注来源；
+7. 返回答案与 `sources`。
+
+降级行为：
+
+- Python 检索失败会返回空列表，最终拒答，不会让接口 500；
+- MySQL README 补全失败只记录告警，仍使用检索服务返回的 fullName/url；
+- 空问题直接返回拒答原因。
+
+### SSE 流式
+
+`askStream` 复用同样的检索与拒答判断，但只流式返回答案文本，不返回结构化 `sources`；检索不足时输出一行「没有找到足够相关的仓库」。
+
+### Agent 问答
+
+`agentAsk` 使用 `ChatClient.prompt().tools(repoTools)`，模型可调用 `searchRepos`，并自行决定关键词和调用次数。该模式不经过 `rag.min-score` 阈值。
+
+### 检索工具与 MCP
+
+[RepoTools.java](src/main/java/com/codeseek/rag/tool/RepoTools.java) 的 `searchRepos` 参数：
+
+| 参数 | 说明 |
+| --- | --- |
+| `query` | 关键词短语，不建议传完整问句 |
+| `topK` | 1-10，默认 5 |
+
+工具返回 `fullName | url | 相关度 | README 前 200 字` 的文本。`McpConfig` 把它注册为 MCP 工具；默认 `spring.ai.mcp.server.stdio=false`，需要外部客户端时设置 `MCP_STDIO_ENABLED=true`，再以 stdio 方式启动进程。
+
+### 配置项
+
+| 配置 | 环境变量 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `rag.top-k` | `RAG_TOP_K` | 5 | 检索条数 |
+| `rag.min-score` | `RAG_MIN_SCORE` | 0.45 | 拒答阈值 |
+| `rag.readme-max-chars` | `RAG_README_MAX_CHARS` | 1200 | 单篇 README 上下文上限 |
+| `rag.python-search-url` | `RAG_PYTHON_SEARCH_URL` | `http://127.0.0.1:8080` | Python 检索服务 |
+| `spring.ai.dashscope.api-key` | `DASHSCOPE_API_KEY` | 空 | 百炼 Key |
+| `spring.ai.dashscope.chat.options.model` | `DASHSCOPE_CHAT_MODEL` | `qwen-plus` | 生成模型 |
+| `spring.ai.mcp.server.stdio` | `MCP_STDIO_ENABLED` | false | 是否启用 stdio |
+
+`rag.min-score` 与索引数据强相关：当前本机 95 条向量索引下默认 0.45，换数据后需要用 [eval/evaluate.py](../eval/evaluate.py) 重新评测。
+
+### 前端调用
+
+前端通过同源代理调用：
+
+- 标准问答：`POST /api/ask`，使用完整响应 + 前端打字机；
+- 深度检索：`POST /api/agent/ask`；
+- `/api/ask/stream` 已提供，但当前前端未使用。
+
+### 评测
+
+```powershell
+cd eval
+python -m pip install requests
+$env:ASK_API = "http://127.0.0.1:80/api/ask"
+python evaluate.py
+```
+
+输出 Recall@5、引用准确率、拒答正确率、P50/P95。评测集 20 条，其中 3 条用于拒答；标签按仓库名人工推断，适合比较阈值，不是严格 golden benchmark。
+
 ## 测试说明
 
 数据库相关测试直接连接 [application.yml](src/main/resources/application.yml) 配置的实际 MySQL 数据库。
+
+运行测试前还需要设置非空的 `DASHSCOPE_API_KEY`（可用 `test-key` 占位），否则 Spring 上下文会因 DashScope 自动配置失败。
 
 运行数据库相关测试前：
 
@@ -622,18 +788,20 @@ $env:MYSQL_PASSWORD = "你的 MySQL root 密码"
 2. 配置正确的 `MYSQL_USERNAME`、`MYSQL_PASSWORD`。
 3. 数据库相关测试类使用 `@Transactional`，每个测试方法结束后自动回滚，测试数据不会留在实际数据库中。
 
-测试包含：
+本地联调 RAG 时，可以先导入 [repository.sql](src/main/resources/db/repository.sql) 的 1000 条种子数据。
 
-- 8 个 Gitee API 客户端单元测试，覆盖分页、字段映射、私有仓库过滤、README 解码、404 和 HTTP 错误处理。
-- 3 个基于实际 MySQL 的 `RepositoryMapper` 集成测试，覆盖新增、批量新增、查询、分页、更新、删除和 `selectByIdsInOrder` 顺序。
-- 2 个基于实际 MySQL 的 `RepositorySyncServiceImpl` 测试，覆盖组织仓库兜底、README 填充和批量落库。
-- 2 个 `RepositoryIndexServiceTest` 测试，覆盖倒排索引重建和检索。
-- 6 个分词与中英文停用词测试，覆盖英文/中文停用词过滤、技术词与中文词保留、纯停用词查询。
-- 2 个混合检索测试，覆盖倒排与语义结果交集、语义顺序和语义服务不可用时的降级。
-- 1 个中文子串扩展测试，验证“引擎”可以匹配索引中的“搜索引擎”。
-- 2 个 Python 语义客户端测试，覆盖响应解析和 HTTP 错误转换。
-- 2 个 `SearchControllerTest` 接口测试。
-- `SearchEngineApplicationTests` 中 4 个调用 Gitee 实际接口的调试用例，运行全量测试时需要能访问 Gitee；如只验证本地代码，可单独执行 `GiteeApiClientTest`、`RepositoryMapperTest`、`RepositorySyncServiceImplTest` 和倒排索引测试。
+测试覆盖：
+
+- Gitee API 客户端：分页、字段映射、私有仓库过滤、README 解码、404 和 HTTP 错误处理；
+- RepositoryMapper：新增、批量新增、查询、分页、更新、删除和 `selectByIdsInOrder` 顺序；
+- RepositorySyncServiceImpl：组织仓库兜底、README 填充和批量落库；
+- 倒排索引：重建、检索、混合检索交集、语义顺序和语义服务不可用时的降级；
+- 分词与停用词：中英文停用词过滤、技术词与中文词保留、纯停用词查询、中文子串扩展；
+- Python 语义客户端：响应解析和 HTTP 错误转换；
+- SearchController：搜索接口；
+- SearchEngineApplicationTests：调用 Gitee 实际接口的调试用例，运行全量测试时需要能访问 Gitee；如只验证本地代码，可单独执行不依赖 Gitee 的测试类。
+
+RAG 模块当前没有单元测试，使用 [eval/evaluate.py](../eval/evaluate.py) 走真实接口做回归评测；`ChatClient` 的生成质量依赖模型和索引数据，建议在数据变更后重新跑评测。
 
 若运行环境限制 JVM 自附加（例如部分受限沙箱），Mockito 可能初始化失败，可追加：
 
@@ -650,4 +818,6 @@ $env:MYSQL_PASSWORD = "你的 MySQL root 密码"
 3. 将本地倒排索引扩展为分布式索引（Elasticsearch / OpenSearch），并增加增量重建能力。
 4. 增加统一异常处理、参数校验、接口文档（SpringDoc）和日志规范。
 5. 将 `ui/` 静态原型接入真实接口，或部署到 `src/main/resources/static`。
-6. 根据团队规范补充 Checkstyle、Spotless、CI 和代码覆盖率配置。
+6. 为 RAG 增加单元测试与回归评测，扩充向量索引和评测集，按数据分布重新校准 `rag.min-score`。
+7. 补充 MCP Client 接入示例和工具调用日志，便于排查 Agent 检索行为。
+8. 根据团队规范补充 Checkstyle、Spotless、CI 和代码覆盖率配置。
