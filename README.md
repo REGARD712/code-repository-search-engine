@@ -24,7 +24,7 @@
 - 提供运行在 3000 端口的前端服务，Hero 内支持「搜索仓库 / AI 问答」双模式；
 - 提供图文仓库卡片、关键词搜索、分页、README 高亮和响应式布局；
 - 提供 RAG 评测脚本，统计 Recall@5、引用准确率、拒答正确率和延迟；
-- 包含产品需求文档、架构说明、RAG 实现文档、后端说明和 Python 向量服务说明。
+- 包含产品需求文档、后端说明、前端说明和 Python 向量服务说明。
 
 ## 软件架构
 
@@ -89,7 +89,6 @@ code-repository-search-engine/
 │   └── README.md
 ├── frontend/                 搜索 + 问答前端服务（3000 端口）
 ├── eval/                     RAG 评测脚本与样本
-├── docs/                     架构、RAG 实现和面试文档
 ├── prd/                      产品需求文档
 ├── ui/                       静态 HTML/CSS 原型
 ├── README.en.md              English README
@@ -367,7 +366,7 @@ $env:ASK_API = "http://127.0.0.1:80/api/ask"
 python evaluate.py
 ```
 
-后端不在 80 端口时修改 `ASK_API` 即可。当前评测标签是按仓库名人工推断的，指标主要用于比较阈值和版本，不是严格的 golden benchmark。详细实测记录见 [RAG 实现文档](docs/rag-qa-implementation.md)。
+后端不在 80 端口时修改 `ASK_API` 即可。当前评测标签是按仓库名人工推断的，指标主要用于比较阈值和版本，不是严格的 golden benchmark。
 
 ## 混合检索配置
 
@@ -534,14 +533,10 @@ $env:DASHSCOPE_API_KEY = "test-key"
 ## 文档
 
 - [PRD：代码仓库搜索引擎](prd/代码仓库搜索引擎-PRD-v1.0.md)
-- [架构总览](docs/architecture-overview.md)
-- [RAG 问答实现与实测](docs/rag-qa-implementation.md)
 - [后端详细说明](backend/README.md)
 - [Python 向量服务说明](python/README.md)
 - [前端服务说明](frontend/README.md)
 - [UI 原型说明](ui/README.md)
-- [面试问答](docs/interview-qa.md)
-- [面试讲解稿](docs/interview-walkthrough.md)
 
 ## 注意事项
 
